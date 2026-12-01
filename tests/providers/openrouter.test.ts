@@ -45,7 +45,64 @@ describe("OpenRouter provider", () =>
         OpenRouterProvider = mod.OpenRouterProviderType;
     });
 
+    const memberBudget = { scope: "member", limit_usd: 50, spend_usd: 20.25, remaining_usd: 29.75 };
+    const defaultMemberBudget = { scope: "workspace_default_member", limit_usd: 100, spend_usd: 20.25, remaining_usd: 79.75 };
+    const keyBudget = { scope: "key_limit", limit_usd: 5, spend_usd: 4, remaining_usd: 1 };
+    const workspaceKey = { limit: 5, limit_remaining: 1, usage: 15, usage_daily: 2, usage_monthly: 4 };
+    const workspaceKeyMetrics = [
+        { label: "Monthly spend", value: "$4.00", spend: 4, percent: undefined },
+        { label: "Daily spend", value: "$2.00", spend: 2 },
+        { label: "Credits remaining", value: "$1.00", percent: undefined },
+        { label: "Total spend", value: "$15.00", spend: 15 },
+    ];
+
     const testCases: TestCase[] = [
+        {
+            name: "uses the effective member budget without a key limit",
+            body: {
+                data: { ...workspaceKey, limit: null, limit_remaining: null, effective_budget: memberBudget },
+            },
+            wantPanelText: "40.50%",
+            wantMetrics: [
+                { label: "Per-user budget", value: "$20.25", spend: 20.25, percent: 40.5 },
+                workspaceKeyMetrics[0],
+                workspaceKeyMetrics[1],
+                { label: "Credits remaining", value: "N/A", percent: undefined },
+                workspaceKeyMetrics[3],
+            ],
+        },
+        {
+            name: "uses the member budget with least remaining credit even when the effective budget is key-scoped",
+            body: {
+                data: { ...workspaceKey, budgets: [defaultMemberBudget, keyBudget, memberBudget], effective_budget: keyBudget },
+            },
+            wantPanelText: "40.50%",
+            wantMetrics: [
+                { label: "Per-user budget", value: "$20.25", spend: 20.25, percent: 40.5 },
+                ...workspaceKeyMetrics,
+            ],
+        },
+        {
+            name: "uses the workspace default per-user budget when there is no individual budget",
+            body: { data: { ...workspaceKey, budgets: [keyBudget, defaultMemberBudget] } },
+            wantPanelText: "20.25%",
+            wantMetrics: [
+                { label: "Per-user budget", value: "$20.25", spend: 20.25, percent: 20.25 },
+                ...workspaceKeyMetrics,
+            ],
+        },
+        {
+            name: "falls back to key usage when only key-scoped budgets apply",
+            body: { data: { ...workspaceKey, budgets: [keyBudget], effective_budget: keyBudget } },
+            wantPanelText: "80.00%",
+            wantMetrics: [
+                { label: "Per-user budget", value: "N/A", percent: undefined },
+                { ...workspaceKeyMetrics[0], percent: 80 },
+                workspaceKeyMetrics[1],
+                { ...workspaceKeyMetrics[2], percent: 80 },
+                workspaceKeyMetrics[3],
+            ],
+        },
         {
             name: "limit-based with partial usage",
             body: {
@@ -62,6 +119,7 @@ describe("OpenRouter provider", () =>
             },
             wantPanelText: "25.50%",
             wantMetrics: [
+                { label: "Per-user budget", value: "N/A" },
                 { label: "Monthly spend", value: "$25.50", spend: 25.50, percent: 25.5 },
                 { label: "Daily spend", value: "$5.00", spend: 5 },
                 { label: "Credits remaining", value: "$74.50", percent: 25.5 },
@@ -84,6 +142,7 @@ describe("OpenRouter provider", () =>
             },
             wantPanelText: "$42.75",
             wantMetrics: [
+                { label: "Per-user budget", value: "N/A" },
                 { label: "Monthly spend", value: "$42.75", spend: 42.75 },
                 { label: "Daily spend", value: "$10.00", spend: 10 },
                 { label: "Credits remaining", value: "N/A" },
@@ -106,6 +165,7 @@ describe("OpenRouter provider", () =>
             },
             wantPanelText: "$0.00",
             wantMetrics: [
+                { label: "Per-user budget", value: "N/A" },
                 { label: "Monthly spend", value: "$0.00", spend: 0 },
                 { label: "Daily spend", value: "$0.00", spend: 0 },
                 { label: "Credits remaining", value: "N/A" },
@@ -117,6 +177,7 @@ describe("OpenRouter provider", () =>
             body: {},
             wantPanelText: "N/A",
             wantMetrics: [
+                { label: "Per-user budget", value: "N/A" },
                 { label: "Monthly spend", value: "N/A" },
                 { label: "Daily spend", value: "N/A" },
                 { label: "Credits remaining", value: "N/A" },

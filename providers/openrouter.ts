@@ -8,11 +8,21 @@ import type { IProviderType, ProviderInstance, ProviderMetric, ProviderStatus } 
 
 const API_URL = "https://openrouter.ai/api/v1/key";
 
+interface OpenRouterBudget
+{
+    scope: string;
+    limit_usd: number;
+    spend_usd: number;
+    remaining_usd: number;
+}
+
 interface OpenRouterKeyData
 {
     label: string;
     limit: number | null;
     limit_remaining: number | null;
+    budgets?: OpenRouterBudget[] | null;
+    effective_budget?: OpenRouterBudget | null;
     usage: number;
     usage_daily: number;
     usage_weekly: number;
@@ -25,16 +35,17 @@ interface OpenRouterKeyResponse
     data?: OpenRouterKeyData;
 }
 
-type MetricKey = "usage_monthly" | "usage_daily" | "limit_remaining" | "usage";
+type MetricKey = "member_budget" | "usage_monthly" | "usage_daily" | "limit_remaining" | "usage";
 
 const METRIC_LABELS: Record<MetricKey, string> = {
+    member_budget: "Per-user budget",
     usage_monthly: "Monthly spend",
     usage_daily: "Daily spend",
     limit_remaining: "Credits remaining",
     usage: "Total spend",
 };
 
-const METRIC_KEYS: MetricKey[] = ["usage_monthly", "usage_daily", "limit_remaining", "usage"];
+const METRIC_KEYS: MetricKey[] = ["member_budget", "usage_monthly", "usage_daily", "limit_remaining", "usage"];
 
 function _formatCredits(value: number | null | undefined): string
 {
@@ -45,18 +56,30 @@ function _formatCredits(value: number | null | undefined): string
     return `$${value.toFixed(2)}`;
 }
 
-function _formatPanelText(data: OpenRouterKeyData | undefined): string
+function _isMemberBudget(budget: OpenRouterBudget): boolean
 {
-    if (!data)
+    return budget.scope === "member" || budget.scope === "workspace_default_member";
+}
+
+function _findMemberBudget(data: OpenRouterKeyData | undefined): OpenRouterBudget | undefined
+{
+    const effective = data?.effective_budget;
+    if (effective && _isMemberBudget(effective))
     {
-        return "N/A";
+        return effective;
     }
-    if (data.limit !== null && data.limit !== undefined && data.limit > 0)
-    {
-        const pct = (data.usage_monthly / data.limit) * 100;
-        return `${pct.toFixed(2)}%`;
-    }
-    return `$${data.usage_monthly.toFixed(2)}`;
+
+    return data?.budgets?.filter(_isMemberBudget).reduce<OpenRouterBudget | undefined>(
+        (tightest, budget) => !tightest || budget.remaining_usd < tightest.remaining_usd ? budget : tightest,
+        undefined,
+    );
+}
+
+function _usagePercent(spend: number | undefined, limit: number | undefined): number | undefined
+{
+    return spend !== undefined && limit !== undefined && limit > 0
+        ? Number(((spend / limit) * 100).toFixed(2))
+        : undefined;
 }
 
 export const OpenRouterProviderType: IProviderType = {
@@ -101,16 +124,28 @@ export const OpenRouterProviderType: IProviderType = {
         const response = JSON.parse(raw) as OpenRouterKeyResponse;
 
         const data = response?.data;
-        const panelText = _formatPanelText(data);
+        const memberBudget = _findMemberBudget(data);
+        const memberPercent = _usagePercent(memberBudget?.spend_usd, memberBudget?.limit_usd);
+        const keyLimit = data?.limit ?? undefined;
+        const keyRemaining = data?.limit_remaining ?? undefined;
+        const keyPercent = memberBudget ? undefined : _usagePercent(data?.usage_monthly, keyLimit);
+        const panelPercent = memberPercent ?? keyPercent;
+        const panelText = panelPercent === undefined
+            ? _formatCredits(memberBudget?.spend_usd ?? data?.usage_monthly)
+            : `${panelPercent.toFixed(2)}%`;
 
         const metrics: ProviderMetric[] = [
+            {
+                label: METRIC_LABELS.member_budget,
+                value: _formatCredits(memberBudget?.spend_usd),
+                spend: memberBudget?.spend_usd,
+                percent: memberPercent,
+            },
             {
                 label: METRIC_LABELS.usage_monthly,
                 value: _formatCredits(data?.usage_monthly),
                 spend: data?.usage_monthly ?? undefined,
-                percent: (data?.limit !== null && data?.limit !== undefined && data.limit > 0)
-                    ? parseFloat(((data.usage_monthly / data.limit) * 100).toFixed(2))
-                    : undefined,
+                percent: keyPercent,
             },
             {
                 label: METRIC_LABELS.usage_daily,
@@ -119,9 +154,9 @@ export const OpenRouterProviderType: IProviderType = {
             },
             {
                 label: METRIC_LABELS.limit_remaining,
-                value: _formatCredits(data?.limit_remaining),
-                percent: (data?.limit !== null && data?.limit !== undefined && data.limit > 0 && data.limit_remaining !== null && data.limit_remaining !== undefined)
-                    ? parseFloat((((data.limit - data.limit_remaining) / data.limit) * 100).toFixed(2))
+                value: _formatCredits(keyRemaining),
+                percent: !memberBudget && keyLimit !== undefined && keyRemaining !== undefined
+                    ? _usagePercent(keyLimit - keyRemaining, keyLimit)
                     : undefined,
             },
             {
