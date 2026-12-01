@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.2](https://github.com/ashuntu/gnome-ai-tracker/compare/v1.1.1...v1.1.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* Add workspace user limits for usage calculation ([6adb1da](https://github.com/ashuntu/gnome-ai-tracker/commit/6adb1dad2dbfcd0d49ff87141e024feab8cfc318))
+* Show usage totals for providers ([1e88a7b](https://github.com/ashuntu/gnome-ai-tracker/commit/1e88a7b28fedbae07c60ae1c73a69ef5acc13251))
+
 ## [1.1.1](https://github.com/ashuntu/gnome-ai-tracker/compare/v1.1.0...v1.1.1) (2026-06-23)
 
 
