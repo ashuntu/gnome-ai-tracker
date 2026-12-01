@@ -35,17 +35,17 @@ interface OpenRouterKeyResponse
     data?: OpenRouterKeyData;
 }
 
-type MetricKey = "member_budget" | "usage_monthly" | "usage_daily" | "limit_remaining" | "usage";
+type MetricKey = "member_budget" | "key_limit" | "usage_daily" | "usage_monthly" | "usage";
 
 const METRIC_LABELS: Record<MetricKey, string> = {
     member_budget: "Per-user budget",
-    usage_monthly: "Monthly spend",
+    key_limit: "Key limit",
     usage_daily: "Daily spend",
-    limit_remaining: "Credits remaining",
+    usage_monthly: "Monthly spend",
     usage: "Total spend",
 };
 
-const METRIC_KEYS: MetricKey[] = ["member_budget", "usage_monthly", "usage_daily", "limit_remaining", "usage"];
+const METRIC_KEYS: MetricKey[] = ["member_budget", "key_limit", "usage_daily", "usage_monthly", "usage"];
 
 function _formatCredits(value: number | null | undefined): string
 {
@@ -54,6 +54,11 @@ function _formatCredits(value: number | null | undefined): string
         return "N/A";
     }
     return `$${value.toFixed(2)}`;
+}
+
+function _readLimit(limit: number | null | undefined): number | undefined
+{
+    return typeof limit === "number" && Number.isFinite(limit) ? limit : undefined;
 }
 
 function _isMemberBudget(budget: OpenRouterBudget): boolean
@@ -89,6 +94,7 @@ export const OpenRouterProviderType: IProviderType = {
     iconName: "network-transmit-receive-symbolic",
     iconPath: "icons/openrouter-symbolic.svg",
     metricLabels: METRIC_KEYS.map(k => METRIC_LABELS[k]),
+    optionalMetricLabels: [METRIC_LABELS.key_limit],
 
     async fetchStatus(
         session: InstanceType<typeof Soup.Session>,
@@ -125,10 +131,14 @@ export const OpenRouterProviderType: IProviderType = {
 
         const data = response?.data;
         const memberBudget = _findMemberBudget(data);
-        const memberPercent = _usagePercent(memberBudget?.spend_usd, memberBudget?.limit_usd);
-        const keyLimit = data?.limit ?? undefined;
+        const memberLimit = _readLimit(memberBudget?.limit_usd);
+        const memberPercent = _usagePercent(memberBudget?.spend_usd, memberLimit);
+        const keyLimit = _readLimit(data?.limit);
         const keyRemaining = data?.limit_remaining ?? undefined;
         const keyPercent = memberBudget ? undefined : _usagePercent(data?.usage_monthly, keyLimit);
+        const keyConsumedPercent = !memberBudget && keyLimit !== undefined && keyRemaining !== undefined
+            ? _usagePercent(keyLimit - keyRemaining, keyLimit)
+            : undefined;
         const panelPercent = memberPercent ?? keyPercent;
         const panelText = panelPercent === undefined
             ? _formatCredits(memberBudget?.spend_usd ?? data?.usage_monthly)
@@ -139,25 +149,21 @@ export const OpenRouterProviderType: IProviderType = {
                 label: METRIC_LABELS.member_budget,
                 value: _formatCredits(memberBudget?.spend_usd),
                 spend: memberBudget?.spend_usd,
+                limit: memberLimit,
                 percent: memberPercent,
             },
-            {
-                label: METRIC_LABELS.usage_monthly,
-                value: _formatCredits(data?.usage_monthly),
-                spend: data?.usage_monthly ?? undefined,
-                percent: keyPercent,
-            },
+            ...(keyLimit !== undefined ? [{ label: METRIC_LABELS.key_limit, value: _formatCredits(keyLimit) }] : []),
             {
                 label: METRIC_LABELS.usage_daily,
                 value: _formatCredits(data?.usage_daily),
                 spend: data?.usage_daily ?? undefined,
             },
             {
-                label: METRIC_LABELS.limit_remaining,
-                value: _formatCredits(keyRemaining),
-                percent: !memberBudget && keyLimit !== undefined && keyRemaining !== undefined
-                    ? _usagePercent(keyLimit - keyRemaining, keyLimit)
-                    : undefined,
+                label: METRIC_LABELS.usage_monthly,
+                value: _formatCredits(data?.usage_monthly),
+                spend: data?.usage_monthly ?? undefined,
+                limit: memberBudget ? undefined : keyLimit,
+                percent: keyPercent,
             },
             {
                 label: METRIC_LABELS.usage,
@@ -166,6 +172,9 @@ export const OpenRouterProviderType: IProviderType = {
             },
         ];
 
-        return { panelText, metrics, rawResponse: raw };
+        const highestPercent = keyConsumedPercent !== undefined && (panelPercent === undefined || keyConsumedPercent > panelPercent)
+            ? keyConsumedPercent
+            : panelPercent;
+        return { panelText, highestPercent, metrics, rawResponse: raw };
     },
 };

@@ -7,6 +7,7 @@ Gio._promisify(Soup.Session.prototype, "send_and_read_async", "send_and_read_fin
 import type { IProviderType, ProviderInstance, ProviderMetric, ProviderStatus } from "./base.js";
 
 const API_URL = "https://api.github.com/copilot_internal/user";
+const CENTS_PER_DOLLAR = 100;
 
 interface QuotaSnapshot
 {
@@ -116,11 +117,16 @@ export const GitHubCopilotProviderType: IProviderType = {
                     ? (snap.unlimited ? "∞" : "N/A")
                     : "N/A",
             };
-            if (snap && !snap.unlimited && snap.entitlement > 0)
+            if (snap && !snap.unlimited && Number.isFinite(snap.entitlement) && snap.entitlement > 0)
             {
-                const used = snap.entitlement - snap.quota_remaining;
-                metric.spend = used / 100;
-                metric.percent = parseFloat(((used / snap.entitlement) * 100).toFixed(2));
+                const remaining = snap.quota_remaining ?? snap.remaining;
+                if (Number.isFinite(remaining))
+                {
+                    const used = snap.entitlement - remaining;
+                    metric.spend = used / CENTS_PER_DOLLAR;
+                    metric.limit = snap.entitlement / CENTS_PER_DOLLAR;
+                    metric.percent = parseFloat(((used / snap.entitlement) * 100).toFixed(2));
+                }
             }
             return metric;
         });

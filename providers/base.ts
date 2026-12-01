@@ -11,9 +11,11 @@ export interface ProviderMetric
     label: string;
     /** Formatted value to display, e.g. "42%", "∞", or "N/A". Used as fallback when spend/percent are absent. */
     value: string;
-    /** Dollar spend amount, if available. Used to compose "$x (y%)" display format. */
+    /** Dollar spend amount, if available. */
     spend?: number;
-    /** Usage as a percentage (0–100), if available. Used to compose "$x (y%)" display format. */
+    /** Spend limit in dollars, if available. */
+    limit?: number;
+    /** Usage as a percentage, if available. */
     percent?: number;
 }
 
@@ -22,6 +24,8 @@ export interface ProviderStatus
 {
     /** Value shown in the panel label (primary metric). */
     panelText: string;
+    /** Highest usage percentage for panel display, if it cannot be derived from the menu metrics. */
+    highestPercent?: number;
     /** Full list of metrics shown in the popup menu, in the same order as `IProviderType.metricLabels`. */
     metrics: ProviderMetric[];
     /** Raw response body, stored for debug display. */
@@ -76,11 +80,13 @@ export interface IProviderType
      */
     readonly iconPath?: string;
     /**
-     * Ordered list of metric labels this provider type always returns.
+     * Ordered list of metric labels this provider type can return.
      * Used to pre-create popup menu items at setup time. The `metrics` array
      * returned by `fetchStatus` must be in this same order.
      */
     readonly metricLabels: readonly string[];
+    /** Metric labels whose rows are hidden until a value is returned. */
+    readonly optionalMetricLabels?: readonly string[];
 
     /**
      * Fetch current usage data from the remote API.

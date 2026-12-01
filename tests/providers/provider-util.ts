@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import type { ProviderMetric } from "../../providers/base";
+import { formatMetricValue } from "../../providers/metric-display";
 
 export interface TestCase {
     name: string;
@@ -7,7 +8,9 @@ export interface TestCase {
     httpStatus?: number;
     apiKey?: string;
     wantPanelText?: string;
+    wantHighestPercent?: number;
     wantMetrics?: Partial<ProviderMetric>[];
+    wantMenuValues?: string[];
     wantError?: boolean;
     wantErrorMessage?: string;
 }
@@ -33,11 +36,17 @@ export async function runTestCase(
 
     const status = await fetchStatus(session, instance);
     expect(status.panelText).toBe(tc.wantPanelText);
+    if (tc.wantHighestPercent !== undefined) {
+        expect(status.highestPercent).toBe(tc.wantHighestPercent);
+    }
     if (tc.wantMetrics) {
         expect(status.metrics).toHaveLength(tc.wantMetrics.length);
         for (let i = 0; i < tc.wantMetrics.length; i++) {
             expect(status.metrics[i]).toMatchObject(tc.wantMetrics[i]);
         }
+    }
+    if (tc.wantMenuValues) {
+        expect(status.metrics.map(formatMetricValue)).toEqual(tc.wantMenuValues);
     }
     expect(status.rawResponse).toBe(JSON.stringify(tc.body));
 }

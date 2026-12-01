@@ -30,6 +30,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
 import type { IProviderType, ProviderInstance, ProviderMetric } from "./providers/index.js";
 import { loadInstances, PROVIDER_TYPES } from "./providers/index.js";
+import { formatMetricValue } from "./providers/metric-display.js";
 
 const AiTrackerIndicator = GObject.registerClass(
     class AiTrackerIndicator extends PanelMenu.Button
@@ -149,14 +150,6 @@ const AiTrackerIndicator = GObject.registerClass(
                 this._buildInstanceMenuSection(instance, providerType, this.menu);
             }
 
-            for (const actors of this._instanceMenuActors.values())
-            {
-                for (const actor of actors)
-                {
-                    this.menu.moveMenuItem(actor, this.menu.numMenuItems - this._footerActors.length);
-                }
-            }
-
             this._applyDisplayMode();
         }
 
@@ -167,10 +160,11 @@ const AiTrackerIndicator = GObject.registerClass(
         ): void
         {
             const actors: InstanceType<typeof PopupMenu.PopupBaseMenuItem>[] = [];
+            let position = menu.numMenuItems - this._footerActors.length;
 
             const displayName = instance.name || providerType.displayName;
             const separator = new PopupMenu.PopupSeparatorMenuItem(displayName);
-            menu.addMenuItem(separator);
+            menu.addMenuItem(separator, position++);
             actors.push(separator);
 
             for (const label of providerType.metricLabels)
@@ -179,7 +173,11 @@ const AiTrackerIndicator = GObject.registerClass(
                 const item = new PopupMenu.PopupMenuItem(`${label}: —`);
                 item.sensitive = false;
                 this._metricItems.set(key, item);
-                menu.addMenuItem(item);
+                menu.addMenuItem(item, position++);
+                if (providerType.optionalMetricLabels?.includes(label))
+                {
+                    item.visible = false;
+                }
                 actors.push(item);
             }
 
@@ -254,12 +252,20 @@ const AiTrackerIndicator = GObject.registerClass(
                     this._setInstanceMetrics(instance, providerType, result.metrics);
                     this._lastPanelTexts.set(instance.uuid, result.panelText);
 
-                    for (const metric of result.metrics)
+                    let instanceHighestPercent = result.highestPercent ?? null;
+                    if (instanceHighestPercent === null)
                     {
-                        if (metric.percent !== undefined && (highestPercent === null || metric.percent > highestPercent))
+                        for (const metric of result.metrics)
                         {
-                            highestPercent = metric.percent;
+                            if (metric.percent !== undefined && (instanceHighestPercent === null || metric.percent > instanceHighestPercent))
+                            {
+                                instanceHighestPercent = metric.percent;
+                            }
                         }
+                    }
+                    if (instanceHighestPercent !== null && (highestPercent === null || instanceHighestPercent > highestPercent))
+                    {
+                        highestPercent = instanceHighestPercent;
                     }
                 }
                 catch (e)
@@ -414,34 +420,17 @@ const AiTrackerIndicator = GObject.registerClass(
                 }
 
                 const metric = metrics.find(m => m.label === label);
+                if (providerType.optionalMetricLabels?.includes(label))
+                {
+                    item.visible = metric !== undefined;
+                }
                 if (!metric)
                 {
                     item.label.set_text(`${label}: —`);
                     continue;
                 }
 
-                const spendPart = metric.spend !== undefined ? `$${metric.spend.toFixed(2)}` : null;
-                const percentPart = metric.percent !== undefined ? `${metric.percent.toFixed(2)}%` : null;
-
-                let displayValue: string;
-                if (spendPart && percentPart)
-                {
-                    displayValue = `${spendPart} (${percentPart})`;
-                }
-                else if (spendPart)
-                {
-                    displayValue = spendPart;
-                }
-                else if (percentPart)
-                {
-                    displayValue = percentPart;
-                }
-                else
-                {
-                    displayValue = metric.value;
-                }
-
-                item.label.set_text(`${label}: ${displayValue}`);
+                item.label.set_text(`${label}: ${formatMetricValue(metric)}`);
             }
         }
 

@@ -75,10 +75,26 @@ describe("GitHub Copilot provider", () =>
             },
             wantPanelText: "30%",
             wantMetrics: [
-                { label: "Premium", value: "N/A", spend: 0.3, percent: 30 },
-                { label: "Chat", value: "N/A", spend: 0.25, percent: 50 },
-                { label: "Completions", value: "N/A", spend: 0, percent: 0 },
+                { label: "Premium", value: "N/A", spend: 0.3, limit: 1, percent: 30 },
+                { label: "Chat", value: "N/A", spend: 0.25, limit: 0.5, percent: 50 },
+                { label: "Completions", value: "N/A", spend: 0, limit: 2, percent: 0 },
             ],
+        },
+        {
+            name: "uses remaining when quota_remaining is absent and skips snapshots without usage",
+            body: {
+                quota_snapshots: {
+                    premium_interactions: { entitlement: 45000, remaining: 44625, unlimited: false },
+                    chat: { entitlement: 45000, unlimited: false },
+                },
+            },
+            wantPanelText: "0.83%",
+            wantMetrics: [
+                { label: "Premium", value: "N/A", spend: 3.75, limit: 450, percent: 0.83 },
+                { label: "Chat", value: "N/A" },
+                { label: "Completions", value: "N/A" },
+            ],
+            wantMenuValues: ["$3.75/450.00 (0.83%)", "N/A", "N/A"],
         },
         {
             name: "unlimited quota",
